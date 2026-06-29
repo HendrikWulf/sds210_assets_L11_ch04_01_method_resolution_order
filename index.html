@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Method Resolution Order (MRO) Explorer</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 20px;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #0f172a;
+            color: #e2e8f0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        .container {
+            width: 100%;
+            max-width: 900px;
+            background: #1e293b;
+            padding: 25px;
+            border-radius: 12px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+            border: 1px solid #334155;
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+        h2 {
+            margin: 0;
+            color: #38bdf8;
+            font-size: 1.5rem;
+        }
+        p.desc {
+            color: #94a3b8;
+            font-size: 0.9rem;
+            margin: 0;
+            line-height: 1.5;
+        }
+        
+        .main-layout {
+            display: flex;
+            gap: 30px;
+            align-items: flex-start;
+        }
+
+        /* Controls Panel */
+        .controls-panel {
+            flex: 1;
+            background: #0f172a;
+            border: 1px solid #475569;
+            border-radius: 8px;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+        .btn-call {
+            background: #334155;
+            color: #e2e8f0;
+            border: 1px solid #475569;
+            padding: 12px;
+            border-radius: 6px;
+            font-family: monospace;
+            font-size: 1rem;
+            cursor: pointer;
+            text-align: left;
+            transition: all 0.2s;
+            position: relative;
+            overflow: hidden;
+        }
+        .btn-call:hover {
+            background: #475569;
+            border-color: #38bdf8;
+            transform: translateX(5px);
+        }
+        .btn-call:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+            transform: none;
+            border-color: #475569;
+        }
+        .console {
+            background: #020617;
+            border-radius: 6px;
+            padding: 15px;
+            font-family: monospace;
+            font-size: 0.9rem;
+            color: #10b981;
+            min-height: 100px;
+            border: 1px solid #334155;
+            box-shadow: inset 0 2px 4px rgba(0,0,0,0.5);
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+        .log-searching { color: #f59e0b; }
+        .log-not-found { color: #64748b; }
+        .log-found { color: #34d399; font-weight: bold; }
+
+        /* MRO Visualizer */
+        .mro-tree {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 10px;
+            position: relative;
+            padding-top: 10px;
+        }
+        .node {
+            background: #1e293b;
+            border: 2px solid #475569;
+            border-radius: 8px;
+            padding: 15px;
+            width: 260px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.2);
+            transition: all 0.3s ease;
+            position: relative;
+            z-index: 2;
+        }
+        .node-header {
+            font-size: 0.85rem;
+            color: #94a3b8;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            margin-bottom: 5px;
+            font-weight: bold;
+        }
+        .node-title {
+            color: #f8fafc;
+            font-size: 1.1rem;
+            margin-bottom: 10px;
+            padding-bottom: 5px;
+            border-bottom: 1px solid #334155;
+        }
+        .node-contents {
+            font-family: monospace;
+            font-size: 0.85rem;
+            color: #cbd5e1;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+        .item-row {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+        
+        /* Animation States */
+        .node.searching {
+            border-color: #f59e0b;
+            box-shadow: 0 0 15px rgba(245, 158, 11, 0.4);
+            transform: scale(1.05);
+        }
+        .node.found {
+            border-color: #10b981;
+            background: rgba(16, 185, 129, 0.1);
+            box-shadow: 0 0 20px rgba(16, 185, 129, 0.4);
+        }
+        .node.skipped {
+            opacity: 0.6;
+        }
+        .target-highlight {
+            background: #10b981;
+            color: #0f172a;
+            padding: 0 4px;
+            border-radius: 3px;
+            font-weight: bold;
+        }
+
+        /* Arrows */
+        .arrow {
+            width: 2px;
+            height: 25px;
+            background: #475569;
+            position: relative;
+            transition: background 0.3s;
+        }
+        .arrow::after {
+            content: '';
+            position: absolute;
+            bottom: -5px;
+            left: -4px;
+            border-width: 5px 5px 0;
+            border-style: solid;
+            border-color: #475569 transparent transparent;
+            transition: border-color 0.3s;
+        }
+        .arrow.active { background: #f59e0b; }
+        .arrow.active::after { border-color: #f59e0b transparent transparent; }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <div>
+            <h2>Interactive Explorer: Method Resolution Order (MRO)</h2>
+            <p class="desc">When you request an attribute or method, Python searches the object's instance dictionary first. If it is not found, Python falls back to the class blueprint, and then automatically climbs up the inheritance tree until it finds a match. Click the commands below to visualize the search path.</p>
+        </div>
+        
+        <div class="main-layout">
+            <div class="controls-panel">
+                <div style="font-size: 0.85rem; color: #94a3b8; text-transform: uppercase; font-weight: bold; letter-spacing: 1px; margin-bottom: 5px;">Execute Command</div>
+                
+                <button class="btn-call" onclick="runSearch('name', 'instance')">zurich.name</button>
+                <button class="btn-call" onclick="runSearch('__init__', 'NamedPoint')">zurich.__init__(...)</button>
+                <button class="btn-call" onclick="runSearch('distance_to', 'PointFeature')">zurich.distance_to(bern)</button>
+                <button class="btn-call" onclick="runSearch('__str__', 'object')">print(zurich)</button>
+
+                <div style="font-size: 0.85rem; color: #94a3b8; text-transform: uppercase; font-weight: bold; letter-spacing: 1px; margin-top: 10px; margin-bottom: 5px;">Search Log</div>
+                <div class="console" id="console">
+                    </div>
+            </div>
+
+            <div class="mro-tree">
+                
+                <div class="node" id="node-instance">
+                    <div class="node-header" style="color: #38bdf8;">1. Specific Instance</div>
+                    <div class="node-title">zurich (Object Memory)</div>
+                    <div class="node-contents">
+                        <div class="item-row" id="item-name"><span>•</span> name = "Zurich"</div>
+                        <div class="item-row"><span>•</span> x = 8.5417</div>
+                        <div class="item-row"><span>•</span> y = 47.3769</div>
+                    </div>
+                </div>
+
+                <div class="arrow" id="arrow-1"></div>
+
+                <div class="node" id="node-NamedPoint">
+                    <div class="node-header" style="color: #f59e0b;">2. Child Class</div>
+                    <div class="node-title">NamedPoint</div>
+                    <div class="node-contents">
+                        <div class="item-row" id="item-__init__"><span>•</span> __init__(self, x, y, name)</div>
+                    </div>
+                </div>
+
+                <div class="arrow" id="arrow-2"></div>
+
+                <div class="node" id="node-PointFeature">
+                    <div class="node-header" style="color: #f59e0b;">3. Parent Class</div>
+                    <div class="node-title">PointFeature</div>
+                    <div class="node-contents">
+                        <div class="item-row"><span>•</span> __init__(self, x, y, crs)</div>
+                        <div class="item-row" id="item-distance_to"><span>•</span> distance_to(self, other)</div>
+                        <div class="item-row"><span>•</span> crs = "EPSG:4326"</div>
+                    </div>
+                </div>
+
+                <div class="arrow" id="arrow-3"></div>
+
+                <div class="node" id="node-object">
+                    <div class="node-header" style="color: #64748b;">4. Base Class (Python Native)</div>
+                    <div class="node-title">object</div>
+                    <div class="node-contents">
+                        <div class="item-row" id="item-__str__"><span>•</span> __str__(self)</div>
+                        <div class="item-row"><span>•</span> __repr__(self)</div>
+                        <div class="item-row"><span>•</span> ...</div>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const hierarchy = [
+            { id: 'instance', name: 'Instance (zurich)' },
+            { id: 'NamedPoint', name: 'Class (NamedPoint)' },
+            { id: 'PointFeature', name: 'Class (PointFeature)' },
+            { id: 'object', name: 'Base Class (object)' }
+        ];
+
+        const consoleEl = document.getElementById('console');
+        const buttons = document.querySelectorAll('.btn-call');
+
+        function log(message, type = '') {
+            const el = document.createElement('div');
+            el.innerHTML = message;
+            if (type) el.className = type;
+            consoleEl.appendChild(el);
+            consoleEl.scrollTop = consoleEl.scrollHeight;
+        }
+
+        function clearLog() {
+            consoleEl.innerHTML = '';
+        }
+
+        function resetTree() {
+            document.querySelectorAll('.node').forEach(n => {
+                n.classList.remove('searching', 'found', 'skipped');
+            });
+            document.querySelectorAll('.arrow').forEach(a => {
+                a.classList.remove('active');
+            });
+            document.querySelectorAll('.target-highlight').forEach(el => {
+                el.classList.remove('target-highlight');
+            });
+        }
+
+        function setButtonsDisabled(disabled) {
+            buttons.forEach(btn => btn.disabled = disabled);
+        }
+
+        const delay = ms => new Promise(res => setTimeout(res, ms));
+
+        async function runSearch(targetProperty, foundInId) {
+            setButtonsDisabled(true);
+            clearLog();
+            resetTree();
+
+            log(`> Executing request for '<b>${targetProperty}</b>'`, '');
+            await delay(600);
+
+            for (let i = 0; i < hierarchy.length; i++) {
+                const current = hierarchy[i];
+                const nodeEl = document.getElementById(`node-${current.id}`);
+                
+                // Highlight arrow leading to this node (if not the first node)
+                if (i > 0) {
+                    document.getElementById(`arrow-${i}`).classList.add('active');
+                    await delay(300);
+                }
+
+                // Activate current node
+                nodeEl.classList.add('searching');
+                log(`[Search] Checking ${current.name}...`, 'log-searching');
+                await delay(800);
+
+                if (current.id === foundInId) {
+                    // Found it!
+                    nodeEl.classList.remove('searching');
+                    nodeEl.classList.add('found');
+                    
+                    // Highlight the specific text row
+                    const itemRow = document.getElementById(`item-${targetProperty}`);
+                    if(itemRow) {
+                        const span = document.createElement('span');
+                        span.className = 'target-highlight';
+                        span.innerText = itemRow.innerText.substring(2); // remove bullet
+                        itemRow.innerHTML = '<span>•</span> ';
+                        itemRow.appendChild(span);
+                    }
+
+                    log(`[Success] '${targetProperty}' found in ${current.name}!`, 'log-found');
+                    
+                    // Dim the remaining unsearched nodes
+                    for (let j = i + 1; j < hierarchy.length; j++) {
+                        document.getElementById(`node-${hierarchy[j].id}`).classList.add('skipped');
+                    }
+                    break;
+                } else {
+                    // Not found, move to next
+                    nodeEl.classList.remove('searching');
+                    log(`[Miss] Not found in ${current.name}. Falling back to parent...`, 'log-not-found');
+                    await delay(400);
+                }
+            }
+
+            setButtonsDisabled(false);
+        }
+    </script>
+</body>
+</html>
